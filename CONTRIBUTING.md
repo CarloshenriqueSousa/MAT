@@ -79,12 +79,13 @@ Todo PR roda as verificações abaixo. Nenhum PR é integrado com uma delas falh
 |---|---|---|
 | `lint` | `ci.yml` | `ruff check .` sem erros |
 | `unit` | `ci.yml` | `pytest tests/unit` passando e cobertura total ≥ **75%** |
+| `unit-windows` | `ci.yml` | O mesmo `unit`, em `windows-latest` (a estação de desenvolvimento é Windows, D49) |
 | `integration` | `ci.yml` | Monta a imagem `mat-sandbox` e roda `tests/integration` no Docker real; falha se algum teste for pulado |
 | `conventional-commits` | `pr-title.yml` | Título do PR no padrão Conventional Commits |
 
 Proteção de branches no GitHub (configurada por quem administra o repositório):
 
-- `dev` e `main`: exigir PR, exigir os quatro checks acima com a branch atualizada,
+- `dev` e `main`: exigir PR, exigir os checks acima com a branch atualizada,
   bloquear push direto, force-push e exclusão.
 - `dev`: permitir apenas **squash merge**; `main`: apenas **merge commit** (releases).
 
@@ -93,6 +94,8 @@ eleve `--cov-fail-under` no mesmo PR que trouxe os testes.
 
 Dependências são atualizadas semanalmente pelo Dependabot (`.github/dependabot.yml`), com
 PRs para a `dev` já no padrão `build(deps): ...` / `ci(deps): ...`.
+O `uv.lock` é a fonte única das versões: a CI e o pre-commit rodam `uv run --locked`, e a
+imagem do sandbox instala o grupo `sandbox` exportado do lock (`docker/build.sh`, com hashes).
 
 ### Hooks locais (opcional, recomendado)
 

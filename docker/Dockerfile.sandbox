@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Digest do índice multi-arch; o Dependabot (ecossistema docker) atualiza.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # A imagem contém só as ferramentas usadas para validar o repositório-alvo.
 # O código e o pyproject.toml do MAT NÃO entram aqui: um pyproject.toml em "/"
@@ -17,6 +18,9 @@ RUN apt-get update \
 	&& apt-get install --no-install-recommends -y git \
 	&& rm -rf /var/lib/apt/lists/*
 
-RUN python -m pip install --no-cache-dir pytest pytest-cov coverage ruff
+# Gerado por docker/build.sh a partir do uv.lock (grupo "sandbox").
+COPY docker/requirements-sandbox.txt /tmp/requirements-sandbox.txt
+RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements-sandbox.txt \
+	&& rm /tmp/requirements-sandbox.txt
 
 WORKDIR /workspace

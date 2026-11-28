@@ -433,23 +433,39 @@ tui = [
     { name = "textual" },
 ]
 
+[package.dev-dependencies]
+sandbox = [
+    { name = "coverage" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "aiosqlite", specifier = ">=0.20.0" },
+    { name = "aiosqlite", specifier = ">=0.22" },
     { name = "anthropic", specifier = ">=2.12.0" },
-    { name = "coverage", marker = "extra == 'dev'" },
-    { name = "pre-commit", marker = "extra == 'dev'" },
+    { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.17" },
+    { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.7" },
     { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pytest", marker = "extra == 'dev'" },
-    { name = "pytest-asyncio", marker = "extra == 'dev'" },
-    { name = "pytest-cov", marker = "extra == 'dev'" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.2" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.5" },
+    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1" },
     { name = "pyyaml", specifier = ">=6.0.4" },
-    { name = "rich", specifier = ">=13.9.0" },
-    { name = "ruff", marker = "extra == 'dev'" },
-    { name = "textual", marker = "extra == 'dev'", specifier = ">=0.86.0" },
-    { name = "textual", marker = "extra == 'tui'", specifier = ">=0.86.0" },
+    { name = "rich", specifier = ">=15" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17.6" },
+    { name = "textual", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "textual", marker = "extra == 'tui'", specifier = ">=8" },
 ]
 provides-extras = ["dev", "tui"]
+
+[package.metadata.requires-dev]
+sandbox = [
+    { name = "coverage" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+]
 
 [[package]]
 name = "mdit-py-plugins"
