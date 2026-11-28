@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -34,6 +34,8 @@ class LimitsConfig(BaseModel):
     max_attempts_per_plan: int = Field(default=1, ge=1, le=3)
     max_replans: int = Field(default=0, ge=0, le=2)
     max_dispatch_retries: int = Field(default=2, ge=0)
+    # D68: espera antes do retry N da dispatch = backoff * 2 ** (N - 1); 0 desliga.
+    dispatch_retry_backoff_seconds: float = Field(default=5.0, ge=0)
     # D43: no máximo uma rodada automática de correção Programador <- Corretor.
     max_review_rounds: int = Field(default=1, ge=0)
     token_budget_per_attempt: int = 80_000
@@ -87,8 +89,10 @@ class AgentProfile(BaseModel):
     """
 
     model: str
-    temperature: float
     max_tokens: int
+    # D68: substitui o sampling (o claude-opus-5-5 o rejeita com 400); um campo de sampling
+    # que sobre num agents.yaml antigo é ignorado pelo Pydantic, sem efeito.
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
 
 
 # ── combined config ──────────────────────────────────────────────────────────

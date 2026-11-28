@@ -80,8 +80,8 @@ class ReviewerAgent:
             system_prompt=self.system_prompt,
             tools=tools,
             tool_dispatchers=dispatchers,
-            temperature=self.profile.temperature,
-            max_tokens_per_turn=min(self.profile.max_tokens, 4000),
+            max_tokens_per_turn=self.profile.max_tokens,
+            effort=self.profile.effort,
         )
 
         user_prompt = f"""# Tarefa Original:

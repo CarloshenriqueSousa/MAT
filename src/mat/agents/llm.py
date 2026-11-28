@@ -8,6 +8,15 @@ from typing import Any
 
 import anthropic
 
+from mat.agents.errors import AgentExecutionError, ModelRefusalError, TruncatedResponseError
+
+# Falhas transitórias da API: a dispatch pode repetir a chamada (D68).
+_TRANSIENT_ERRORS = (
+    anthropic.RateLimitError,
+    anthropic.InternalServerError,
+    anthropic.APIConnectionError,
+)
+
 
 @dataclass
 class LLMResponse:
@@ -29,8 +38,8 @@ class LLMClient:
         messages: list[dict[str, Any]],
         system: str = "",
         tools: list[dict[str, Any]] | None = None,
-        temperature: float = 0.2,
-        max_tokens: int = 4000,
+        max_tokens: int = 16000,
+        effort: str | None = None,
     ) -> LLMResponse:
         """Call Anthropic messages API and track token usage."""
         if self.client is None:
@@ -38,18 +47,31 @@ class LLMClient:
                 "ANTHROPIC_API_KEY não configurada. Defina a chave no arquivo .env ou no ambiente."
             )
 
+        # D68: o claude-opus-5-5 rejeita parâmetros de sampling; a profundidade vem do effort.
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "max_tokens": max_tokens,
-            "temperature": temperature,
         }
         if system:
             kwargs["system"] = system
         if tools:
             kwargs["tools"] = tools
+        if effort is not None:
+            kwargs["output_config"] = {"effort": effort}
 
-        response = await self.client.messages.create(**kwargs)
+        try:
+            response = await self.client.messages.create(**kwargs)
+        except _TRANSIENT_ERRORS as exc:
+            raise AgentExecutionError(
+                f"Falha transitória da API Anthropic: {_describe(exc)}", retry_recommended=True
+            ) from exc
+        except anthropic.APIStatusError as exc:
+            raise AgentExecutionError(
+                f"API Anthropic rejeitou a chamada: {_describe(exc)}"
+            ) from exc
+
+        _check_stop_reason(response)
 
         input_tokens = response.usage.input_tokens if response.usage else 0
         output_tokens = response.usage.output_tokens if response.usage else 0
@@ -60,4 +82,28 @@ class LLMClient:
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             raw_message=response,
+        )
+
+
+def _describe(exc: anthropic.APIError) -> str:
+    """Status e mensagem do erro, sem headers (podem carregar a chave)."""
+    status = getattr(exc, "status_code", None)
+    return f"{status} {exc.message}" if status else exc.message
+
+
+def _check_stop_reason(response: Any) -> None:
+    """Recusa e truncamento são falhas, sem retry; os demais motivos seguem (D68)."""
+    if response.stop_reason == "refusal":
+        details = getattr(response, "stop_details", None)
+        category = getattr(details, "category", None)
+        explanation = getattr(details, "explanation", None)
+        info = ", ".join(
+            f"{name}={value}"
+            for name, value in (("category", category), ("explanation", explanation))
+            if value
+        )
+        raise ModelRefusalError(f"O modelo recusou a tarefa ({info or 'sem detalhes'}).")
+    if response.stop_reason == "max_tokens":
+        raise TruncatedResponseError(
+            "Resposta do modelo truncada em max_tokens; ferramentas não foram executadas."
         )
