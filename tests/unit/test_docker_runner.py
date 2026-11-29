@@ -56,6 +56,7 @@ async def test_container_drops_capabilities_and_blocks_privilege_escalation(fake
     assert option_values(options, "--cap-drop") == ["ALL"]
     assert option_values(options, "--security-opt") == ["no-new-privileges"]
     assert option_values(options, "--network") == ["none"]
+    assert option_values(options, "--log-driver") == ["none"]
     assert "--read-only" in options
     assert command[command.index(runner.image) + 1 :] == ("true",)
 

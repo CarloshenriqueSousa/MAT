@@ -7,7 +7,7 @@ Enforces:
 - host user UID:GID mapping
 - no Linux capabilities and no privilege escalation
 - command timeouts
-- bounded output (head + tail of each stream)
+- bounded output (head + tail of each stream), not logged to the host disk
 """
 
 from __future__ import annotations
@@ -132,6 +132,8 @@ class DockerRunner:
             "ALL",
             "--security-opt",
             "no-new-privileges",
+            "--log-driver",
+            "none",
             "--memory",
             self.memory_limit,
             "--cpus",

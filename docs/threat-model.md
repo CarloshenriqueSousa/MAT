@@ -28,7 +28,8 @@
 - O `bash` do Programador e do Corretor continua com o worktree gravável; portanto, esses comandos podem alterar qualquer arquivo dele
 - O `.git` do worktree é mascarado no container, e um `.git` que seja symlink é recusado antes de chamar o Docker
 - Saída limitada (D69): stdout e stderr são lidos em streaming, com teto de 2 MiB por stream (cabeça + cauda, marca e `truncated=True`); o excedente é lido e descartado. A saída de ferramenta enviada ao LLM tem teto próprio de 16.000 caracteres, também para erros
-- Cada controle desta seção tem teste em `tests/integration/` (Docker real, na CI), exceto o limite de CPU e a recusa do `.git` symlink (esta, unitária)
+- `--log-driver none`: o Docker não grava a saída do container em log no disco do host (D69)
+- Cada controle desta seção tem teste em `tests/integration/` (Docker real, na CI), exceto o limite de CPU, a recusa do `.git` symlink e a flag `--log-driver none` (estas duas, por teste unitário)
 
 ### 2. Separação host vs container
 - **No host**: edição de arquivos (view/str_replace/create/insert) com resolução de path que bloqueia escape do worktree por traversal ou symlink, e match único no str_replace
@@ -84,7 +85,7 @@
 - Container compartilha kernel com o host (defesa em camadas, não fronteira para código não confiável)
 - O worktree gravável expõe todos os arquivos dele à escrita só no `bash` do Programador e do Corretor; na verificação (`ro`), eles continuam legíveis pelo processo no container
 - O `ro` não desfaz alterações que o Programador já fez em `conftest.py` ou na configuração: a D19 continua pendente, e isso segue coberto pelas checagens do gate (seção 4, D63)
-- O teto de saída protege a memória do host e o contexto do LLM, mas não o disco: o driver de log do Docker grava a saída completa enquanto o container existe
+- Uso de disco: o worktree gravável do `bash` não tem cota, e o `/tmp` é um tmpfs de até 512 MiB por container (memória, podendo ir para o swap do host)
 - A marca de truncado é texto e pode ser imitada pela saída do código-alvo; o indício confiável é `CommandResult.truncated`
 - Testes do projeto-alvo que escrevem no próprio repositório falham já no baseline (`baseline_failing`)
 - A CLI usa o conjunto simulado (`GateStub`) sem projeto e, com `--repo`, os conjuntos `implementation` (todos os agentes reais, pausa em `final_review`) ou `planning` (`--plan-only`); o conjunto real completo (`build_real_agents`) ainda não é exposto pela CLI
