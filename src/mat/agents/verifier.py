@@ -96,8 +96,8 @@ Avalie com rigor e retorne sua decisão em JSON.
             model=self.profile.model,
             messages=[{"role": "user", "content": user_prompt}],
             system=self.system_prompt,
-            temperature=self.profile.temperature,
             max_tokens=self.profile.max_tokens,
+            effort=self.profile.effort,
         )
 
         text = "".join(getattr(b, "text", "") for b in response.content)

@@ -31,3 +31,11 @@ class BaselineFailingError(AgentExecutionError):
         self.baseline = baseline
         self.reasons = baseline.failure_reasons()
         super().__init__(" ".join(self.reasons) or "Baseline falhando.")
+
+
+class ModelRefusalError(AgentExecutionError):
+    """O modelo recusou a tarefa (``stop_reason == "refusal"``); não há retry (D68)."""
+
+
+class TruncatedResponseError(AgentOutputError):
+    """A resposta parou no limite de saída ou de contexto; repetir truncaria de novo (D68)."""

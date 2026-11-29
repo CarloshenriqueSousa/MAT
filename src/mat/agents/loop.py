@@ -30,16 +30,16 @@ class AgentLoop:
         system_prompt: str,
         tools: list[dict[str, Any]],
         tool_dispatchers: dict[str, Callable[..., Any]],
-        temperature: float = 0.2,
-        max_tokens_per_turn: int = 4000,
+        max_tokens_per_turn: int = 16000,
+        effort: str | None = None,
     ) -> None:
         self.llm = llm
         self.model = model
         self.system_prompt = system_prompt
         self.tools = tools
         self.tool_dispatchers = tool_dispatchers
-        self.temperature = temperature
         self.max_tokens_per_turn = max_tokens_per_turn
+        self.effort = effort
 
     async def run(
         self,
@@ -65,8 +65,8 @@ class AgentLoop:
                 messages=messages,
                 system=self.system_prompt,
                 tools=self.tools,
-                temperature=self.temperature,
                 max_tokens=self.max_tokens_per_turn,
+                effort=self.effort,
             )
 
             turn_tokens = response.input_tokens + response.output_tokens
@@ -84,8 +84,12 @@ class AgentLoop:
             if text_blocks:
                 final_text = "\n".join(text_blocks)
 
-            # Adiciona resposta do assistente ao histórico
+            # Conteúdo inteiro e sem alteração, thinking incluído (D68)
             messages.append({"role": "assistant", "content": response.content})
+
+            # pause_turn: o servidor pausou; continua sem nova mensagem de usuário (D68)
+            if response.stop_reason == "pause_turn":
+                continue
 
             # Se não houver chamadas de ferramenta, o agente concluiu sua vez
             if not tool_calls or response.stop_reason == "end_turn":
@@ -98,6 +102,7 @@ class AgentLoop:
                 tool_input = tool_call.input
                 tool_id = tool_call.id
 
+                is_error = True
                 dispatcher = self.tool_dispatchers.get(tool_name)
                 if not dispatcher:
                     res_content = f"Erro: ferramenta '{tool_name}' não suportada."
@@ -109,6 +114,7 @@ class AgentLoop:
                             res_content = str(await raw_res)
                         else:
                             res_content = str(raw_res)
+                        is_error = False
                     except CommandApprovalRequired:
                         # Decisão humana: interrompe o agente em vez de virar texto (D64).
                         raise
@@ -120,6 +126,7 @@ class AgentLoop:
                         "type": "tool_result",
                         "tool_use_id": tool_id,
                         "content": res_content,
+                        "is_error": is_error,
                     }
                 )
 

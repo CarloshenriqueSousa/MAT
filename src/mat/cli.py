@@ -697,7 +697,7 @@ def _print_pause(run_id: str, predicate: str, content: dict) -> None:
     elif predicate == "baseline_failing":
         body.append(
             f"\nAceitar a proposta de corrigir a base num worktree separado: "
-            f"mat remediate {run_id}\n"
+            f"mat remediate {run_id} --allow-real-execution\n"
             f"Cancelar: mat cancel {run_id}\n"
         )
     elif predicate == "dirty_checkout":
@@ -870,9 +870,30 @@ async def cmd_open(repo: str) -> int:
     console.print(
         "Para iniciar uma run nesta base:\n"
         f'  mat run "<pedido>" --repo "{escape(str(selection.repo_path))}" '
-        f'--base "{escape(selection.name)}" --base-sha {selection.sha}'
+        f'--base "{escape(selection.name)}" --base-sha {selection.sha} --plan-only\n'
+        "--plan-only só gera o plano; para a execução real, troque por "
+        "--allow-real-execution."
     )
     return 0
+
+
+_REAL_EXECUTION_REQUIRED = (
+    "O modo implementation executa o LLM editando o worktree e roda o código do projeto "
+    "no sandbox, que ainda não passou pelo endurecimento da onda 2 (D68). Use --plan-only "
+    "para só gerar o plano, ou --allow-real-execution para confirmar a execução real."
+)
+_ALLOW_REAL_EXECUTION_HELP = (
+    "Confirma a execução real: o LLM edita o worktree e o código do projeto roda no sandbox (D68)"
+)
+
+
+def _requires_real_execution_consent(args: argparse.Namespace) -> bool:
+    """A run seria ``implementation`` sem a confirmação explícita (D68)."""
+    if args.command == "run":
+        is_implementation = args.repo is not None and not args.plan_only
+    else:
+        is_implementation = args.command == "remediate"
+    return is_implementation and not args.allow_real_execution
 
 
 def main() -> None:
@@ -895,6 +916,9 @@ def main() -> None:
         "--plan-only",
         action="store_true",
         help="Com --repo: só gera o plano para revisão; nenhum agente edita código",
+    )
+    run_parser.add_argument(
+        "--allow-real-execution", action="store_true", help=_ALLOW_REAL_EXECUTION_HELP
     )
 
     # mat resume <run_id>
@@ -922,6 +946,9 @@ def main() -> None:
     )
     remediate_parser.add_argument("run_id", type=str, help="ID da run com a base quebrada")
     remediate_parser.add_argument("--db", type=str, default=None, help="Caminho do banco SQLite")
+    remediate_parser.add_argument(
+        "--allow-real-execution", action="store_true", help=_ALLOW_REAL_EXECUTION_HELP
+    )
 
     # mat cancel <run_id>
     cancel_parser = subparsers.add_parser("cancel", help="Cancela uma run pausada ou pendente")
@@ -944,6 +971,10 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    if _requires_real_execution_consent(args):
+        console.print(f"[bold red]{_REAL_EXECUTION_REQUIRED}[/bold red]")
+        sys.exit(1)
 
     if args.command == "run":
         exit_code = asyncio.run(

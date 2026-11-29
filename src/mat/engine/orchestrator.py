@@ -1563,6 +1563,8 @@ class PipelineOrchestrator:
                     retry_count,
                     self.config.mat.limits.max_dispatch_retries,
                 )
+                backoff = self.config.mat.limits.dispatch_retry_backoff_seconds
+                await asyncio.sleep(backoff * 2 ** (retry_count - 1))
                 continue
 
             output_payload = result.model_dump(mode="json")
