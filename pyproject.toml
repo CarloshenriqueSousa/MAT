@@ -8,26 +8,30 @@ version = "0.3.0"
 description = "MAT – Multi Agent Tenant: autonomous coding pipeline"
 requires-python = ">=3.12"
 dependencies = [
-    "aiosqlite>=0.20.0",
+    "aiosqlite>=0.22",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
     "anthropic>=2.12.0",
-    "rich>=13.9.0",
+    "rich>=15",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pre-commit",
-    "pytest",
-    "pytest-asyncio",
-    "pytest-cov",
-    "ruff",
-    "coverage",
-    "textual>=0.86.0",
+    "pre-commit>=4.7",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "pytest-cov>=7.1",
+    "ruff>=0.17.6",
+    "coverage>=7.17",
+    "textual>=8",
 ]
 tui = [
-    "textual>=0.86.0",
+    "textual>=8",
 ]
+
+[dependency-groups]
+# Ferramentas instaladas na imagem do sandbox; versões e hashes vêm do uv.lock (docker/build.sh).
+sandbox = ["pytest", "pytest-cov", "coverage", "ruff"]
 
 [project.scripts]
 mat = "mat.cli:main"

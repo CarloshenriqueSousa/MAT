@@ -19,37 +19,62 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
       - name: Ruff
-        run: uv run --python "$PYTHON_VERSION" --extra dev ruff check . --output-format=github
+        run: uv run --locked --python "$PYTHON_VERSION" --extra dev ruff check . --output-format=github
 
   unit:
     name: unit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
       - name: Pytest (unitários) + cobertura mínima
         run: >
-          uv run --python "$PYTHON_VERSION" --extra dev
+          uv run --locked --python "$PYTHON_VERSION" --extra dev
+          pytest tests/unit -q
+          --cov=mat --cov-report=term-missing --cov-fail-under=75
+
+  unit-windows:
+    name: unit-windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Pytest (unitários no Windows) + cobertura mínima
+        shell: bash
+        run: >
+          uv run --locked --python "$PYTHON_VERSION" --extra dev
           pytest tests/unit -q
           --cov=mat --cov-report=term-missing --cov-fail-under=75
 
   integration:
     name: integration
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
       - name: Build da imagem do sandbox
         run: bash docker/build.sh
       - name: Pytest (integração Docker)
         # Aqui a imagem existe: nenhum teste de integração pode ser pulado em silêncio.
         run: |
           set -o pipefail
-          uv run --python "$PYTHON_VERSION" --extra dev pytest tests/integration -q -rs | tee integration.log
+          uv run --locked --python "$PYTHON_VERSION" --extra dev pytest tests/integration -q -rs | tee integration.log
           if grep -qE "[0-9]+ skipped" integration.log; then
             echo "::error::Testes de integração foram pulados mesmo com a imagem do sandbox disponível."
             exit 1

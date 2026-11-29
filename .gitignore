@@ -33,6 +33,9 @@ htmlcov/
 .coverage.*
 coverage.xml
 
+# Gerado por docker/build.sh a partir do uv.lock
+docker/requirements-sandbox.txt
+
 # OS
 .DS_Store
 Thumbs.db
