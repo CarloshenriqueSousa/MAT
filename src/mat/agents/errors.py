@@ -38,4 +38,4 @@ class ModelRefusalError(AgentExecutionError):
 
 
 class TruncatedResponseError(AgentOutputError):
-    """A resposta parou em ``max_tokens``; repetir truncaria de novo (D68)."""
+    """A resposta parou no limite de saída ou de contexto; repetir truncaria de novo (D68)."""

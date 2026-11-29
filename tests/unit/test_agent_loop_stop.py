@@ -105,10 +105,11 @@ async def test_assistant_content_enters_history_unchanged():
     assert result.history[1]["content"] == [thinking, content[1], content[2]]
 
 
-async def test_truncated_tool_use_is_never_executed():
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
+async def test_truncated_tool_use_is_never_executed(stop_reason):
     client = LLMClient(api_key="teste")
     truncated = SimpleNamespace(
-        content=[_tool_use("bash")], stop_reason="max_tokens", stop_details=None, usage=None
+        content=[_tool_use("bash")], stop_reason=stop_reason, stop_details=None, usage=None
     )
     client.client.messages.create = AsyncMock(return_value=truncated)
     tool = MagicMock()

@@ -697,7 +697,7 @@ def _print_pause(run_id: str, predicate: str, content: dict) -> None:
     elif predicate == "baseline_failing":
         body.append(
             f"\nAceitar a proposta de corrigir a base num worktree separado: "
-            f"mat remediate {run_id}\n"
+            f"mat remediate {run_id} --allow-real-execution\n"
             f"Cancelar: mat cancel {run_id}\n"
         )
     elif predicate == "dirty_checkout":
@@ -870,7 +870,9 @@ async def cmd_open(repo: str) -> int:
     console.print(
         "Para iniciar uma run nesta base:\n"
         f'  mat run "<pedido>" --repo "{escape(str(selection.repo_path))}" '
-        f'--base "{escape(selection.name)}" --base-sha {selection.sha}'
+        f'--base "{escape(selection.name)}" --base-sha {selection.sha} --plan-only\n'
+        "--plan-only só gera o plano; para a execução real, troque por "
+        "--allow-real-execution."
     )
     return 0
 

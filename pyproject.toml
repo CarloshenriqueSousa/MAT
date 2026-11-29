@@ -48,5 +48,5 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = [
-    "api: smoke contra a API real da Anthropic; exige ANTHROPIC_API_KEY (D68)",
+    "api: smoke contra a API real da Anthropic; exige ANTHROPIC_API_KEY e MAT_LIVE_API=1 (D68)",
 ]

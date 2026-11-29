@@ -20,7 +20,7 @@ agents:
     max_tokens: 16000
 
   tester_happy:
-    # Sem effort: tester determinístico, não chama o LLM (IA-11).
+    # sem efeito: tester determinístico (IA-11)
     model: "claude-opus-5-5"
     max_tokens: 4096
 

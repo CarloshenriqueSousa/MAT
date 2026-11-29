@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import anthropic
-import httpx2
+import httpx2  # dependência transitiva do anthropic (transporte do SDK)
 import pytest
 
 from mat.agents.errors import (
@@ -107,10 +107,11 @@ async def test_refusal_without_details():
         await _call(client)
 
 
-async def test_max_tokens_raises_truncated_without_retry():
-    client = _client(AsyncMock(return_value=_message("max_tokens")))
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
+async def test_truncation_raises_without_retry(stop_reason):
+    client = _client(AsyncMock(return_value=_message(stop_reason)))
 
-    with pytest.raises(TruncatedResponseError) as caught:
+    with pytest.raises(TruncatedResponseError, match=stop_reason) as caught:
         await _call(client)
 
     assert isinstance(caught.value, AgentOutputError)

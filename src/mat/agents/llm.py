@@ -17,6 +17,9 @@ _TRANSIENT_ERRORS = (
     anthropic.APIConnectionError,
 )
 
+# A resposta foi cortada: um tool_use nela pode estar incompleto (D68).
+_TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
+
 
 @dataclass
 class LLMResponse:
@@ -103,7 +106,8 @@ def _check_stop_reason(response: Any) -> None:
             if value
         )
         raise ModelRefusalError(f"O modelo recusou a tarefa ({info or 'sem detalhes'}).")
-    if response.stop_reason == "max_tokens":
+    if response.stop_reason in _TRUNCATED_STOP_REASONS:
         raise TruncatedResponseError(
-            "Resposta do modelo truncada em max_tokens; ferramentas não foram executadas."
+            f"Resposta do modelo truncada ({response.stop_reason}); "
+            "ferramentas não foram executadas."
         )
