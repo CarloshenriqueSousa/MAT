@@ -1,7 +1,8 @@
 """Smoke opt-in contra a API real da Anthropic (D68).
 
-Pulado sem ``ANTHROPIC_API_KEY``. Rodar com:
-``uv run --python 3.12 --extra dev pytest tests/smoke -m api -q``.
+Faz chamadas pagas: só roda com ``ANTHROPIC_API_KEY`` e ``MAT_LIVE_API=1``, porque
+``pytest -q`` coleta ``tests/`` inteiro. Comando (só com autorização do dono do gasto):
+``MAT_LIVE_API=1 uv run --python 3.12 --extra dev pytest tests/smoke -m api -q``.
 """
 
 from __future__ import annotations
@@ -16,7 +17,10 @@ from mat.tools.definitions import BASH_TOOL_SCHEMA, TEXT_EDITOR_TOOL_SCHEMA
 
 pytestmark = [
     pytest.mark.api,
-    pytest.mark.skipif(not os.getenv("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY não definida"),
+    pytest.mark.skipif(
+        not os.getenv("ANTHROPIC_API_KEY") or os.getenv("MAT_LIVE_API") != "1",
+        reason="smoke pago: exige ANTHROPIC_API_KEY e MAT_LIVE_API=1",
+    ),
 ]
 
 # Teto, não custo: 1024 truncaria com thinking adaptativo.
