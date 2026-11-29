@@ -96,6 +96,7 @@ Dependências são atualizadas semanalmente pelo Dependabot (`.github/dependabot
 PRs para a `dev` já no padrão `build(deps): ...` / `ci(deps): ...`.
 O `uv.lock` é a fonte única das versões: a CI e o pre-commit rodam `uv run --locked`, e a
 imagem do sandbox instala o grupo `sandbox` exportado do lock (`docker/build.sh`, com hashes).
+Por isso, o host Linux precisa do `uv` instalado para montar a imagem com `bash docker/build.sh`.
 
 ### Hooks locais (opcional, recomendado)
 
