@@ -189,7 +189,7 @@ class DeterministicGate:
             )
 
         # 3. Executa linter ruff no container sandbox
-        ruff_res = await self.runner.run_ruff(worktree_path)
+        ruff_res = await self.runner.run_ruff(worktree_path, read_only=True)
         if not ruff_res.passed:
             return DeterministicGateResult(
                 passed=False,
@@ -199,7 +199,7 @@ class DeterministicGate:
 
         # 4. Executa pytest com cobertura no container sandbox
         pytest_res = await self.runner.run_pytest(
-            worktree_path, extra_args=["-v", "--cov=."]
+            worktree_path, extra_args=["-v", "--cov=."], read_only=True
         )
         if not pytest_res.passed:
             return DeterministicGateResult(

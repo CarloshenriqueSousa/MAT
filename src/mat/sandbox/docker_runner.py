@@ -5,7 +5,9 @@ Enforces:
 - read-only root filesystem with writable /tmp
 - CPU, memory, and PID limits
 - host user UID:GID mapping
+- no Linux capabilities and no privilege escalation
 - command timeouts
+- bounded output (head + tail of each stream)
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ from uuid import uuid4
 
 from mat.settings import SandboxConfig
 
+MAX_OUTPUT_BYTES = 2 * 1024 * 1024  # por stream
+_READ_CHUNK_BYTES = 64 * 1024
+
 
 @dataclass
 class CommandResult:
@@ -26,10 +31,35 @@ class CommandResult:
     stdout: str
     stderr: str
     timed_out: bool = False
+    truncated: bool = False
 
     @property
     def passed(self) -> bool:
         return self.exit_code == 0 and not self.timed_out
+
+
+async def _read_limited(stream: asyncio.StreamReader, max_bytes: int) -> tuple[str, bool]:
+    """Lê o stream até o fim guardando só o começo e o final; informa se houve corte."""
+    head_limit = max_bytes // 4
+    tail_limit = max_bytes - head_limit
+    head, tail = bytearray(), bytearray()
+    omitted = 0
+    # Passado o teto, segue lendo e descartando: um pipe cheio travaria o processo.
+    while chunk := await stream.read(_READ_CHUNK_BYTES):
+        room = head_limit - len(head)
+        head += chunk[:room]
+        tail += chunk[room:]
+        excess = len(tail) - tail_limit
+        if excess > 0:
+            del tail[:excess]
+            omitted += excess
+    if not omitted:
+        return (head + tail).decode("utf-8", errors="replace"), False
+    marker = f"\n[... {omitted} bytes omitidos pelo MAT ...]\n"
+    return (
+        head.decode("utf-8", errors="replace") + marker + tail.decode("utf-8", errors="replace"),
+        True,
+    )
 
 
 class DockerRunner:
@@ -40,12 +70,14 @@ class DockerRunner:
         cpu_limit: float = 2.0,
         timeout_seconds: int = 60,
         pids_limit: int = 100,
+        max_output_bytes: int = MAX_OUTPUT_BYTES,
     ) -> None:
         self.image = image
         self.memory_limit = memory_limit
         self.cpu_limit = cpu_limit
         self.timeout_seconds = timeout_seconds
         self.pids_limit = pids_limit
+        self.max_output_bytes = max_output_bytes
 
     @classmethod
     def from_config(cls, config: SandboxConfig) -> DockerRunner:
@@ -96,6 +128,10 @@ class DockerRunner:
             "--read-only",
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=512m",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
             "--memory",
             self.memory_limit,
             "--cpus",
@@ -126,13 +162,20 @@ class DockerRunner:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                proc.communicate(), timeout=effective_timeout
+            collecting = asyncio.gather(
+                _read_limited(proc.stdout, self.max_output_bytes),
+                _read_limited(proc.stderr, self.max_output_bytes),
+                proc.wait(),
+            )
+            # O shield mantém a leitura após o timeout: sem ela, proc.wait() pode travar.
+            (stdout, stdout_cut), (stderr, stderr_cut), exit_code = await asyncio.wait_for(
+                asyncio.shield(collecting), timeout=effective_timeout
             )
             return CommandResult(
-                exit_code=proc.returncode if proc.returncode is not None else -1,
-                stdout=stdout_bytes.decode("utf-8", errors="replace"),
-                stderr=stderr_bytes.decode("utf-8", errors="replace"),
+                exit_code=exit_code,
+                stdout=stdout,
+                stderr=stderr,
+                truncated=stdout_cut or stderr_cut,
             )
         except TimeoutError:
             # Killing the docker CLI alone may leave the container running.
@@ -150,7 +193,7 @@ class DockerRunner:
                 proc.kill()
             except ProcessLookupError:
                 pass
-            await proc.wait()
+            await collecting
             return CommandResult(
                 exit_code=-1,
                 stdout="",
@@ -162,10 +205,15 @@ class DockerRunner:
                 mask_root.cleanup()
 
     async def run_pytest(
-        self, worktree_path: Path, extra_args: list[str] | None = None
+        self,
+        worktree_path: Path,
+        extra_args: list[str] | None = None,
+        read_only: bool = False,
     ) -> CommandResult:
         args = extra_args or []
-        return await self.run_command(worktree_path, ["pytest", *args])
+        return await self.run_command(worktree_path, ["pytest", *args], read_only=read_only)
 
-    async def run_ruff(self, worktree_path: Path) -> CommandResult:
-        return await self.run_command(worktree_path, ["ruff", "check", "."])
+    async def run_ruff(self, worktree_path: Path, read_only: bool = False) -> CommandResult:
+        return await self.run_command(
+            worktree_path, ["ruff", "check", "."], read_only=read_only
+        )

@@ -16,9 +16,9 @@ class BaselineMeasurer:
     async def measure(self, run_id: str, worktree_path: Path) -> Baseline:
         """Executa pytest e ruff no container sandbox para coletar métricas baseline."""
         pytest_res = await self.runner.run_pytest(
-            worktree_path, extra_args=["-v", "--cov=."]
+            worktree_path, extra_args=["-v", "--cov=."], read_only=True
         )
-        ruff_res = await self.runner.run_ruff(worktree_path)
+        ruff_res = await self.runner.run_ruff(worktree_path, read_only=True)
 
         # Parse de testes passados
         passed_match = re.search(r"(\d+) passed", pytest_res.stdout)
