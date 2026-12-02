@@ -138,6 +138,11 @@ def load_config(
     agents_data = _load_yaml(agents_file) if agents_file.exists() else {}
 
     mat_cfg = MatConfig.model_validate(mat_data)
+    # D70: relativos valem a partir da raiz do MAT, não do diretório atual.
+    for name in PathsConfig.model_fields:
+        value = Path(getattr(mat_cfg.paths, name))
+        if not value.is_absolute():
+            setattr(mat_cfg.paths, name, str(_PROJECT_ROOT / value))
 
     raw_agents: dict[str, Any] = agents_data.get("agents", {})
     agent_profiles: dict[str, AgentProfile] = {

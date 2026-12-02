@@ -43,7 +43,32 @@ def _git_context(worktree_path: Path) -> list[str]:
     resolved_git_dir = git_dir.resolve(strict=True)
     if not resolved_git_dir.is_dir():
         raise RuntimeError(f"Diretório Git inválido para {worktree_path}.")
+    if marker.is_file():
+        _check_linked_git_dir(worktree_path.resolve(), resolved_git_dir)
     return ["--git-dir", str(resolved_git_dir), "--work-tree", str(worktree_path.resolve())]
+
+
+def _check_linked_git_dir(worktree: Path, git_dir: Path) -> None:
+    """Um ``.git`` arquivo só vale se for o gitdir deste worktree vinculado (D70).
+
+    O agente pode ter trocado o ponteiro: o Git do host não pode seguir um gitdir dentro do
+    worktree, fora de ``worktrees/`` ou de outro worktree.
+    """
+    if git_dir.is_relative_to(worktree):
+        raise RuntimeError(f"O .git de {worktree} aponta para um gitdir dentro do worktree.")
+    if git_dir.parent.name != "worktrees":
+        raise RuntimeError(
+            f"O .git de {worktree} não aponta para um worktree do Git "
+            "(submódulo ou gitdir separado não é aceito)."
+        )
+    try:
+        back_pointer = Path((git_dir / "gitdir").read_text(encoding="utf-8").strip())
+        # Relativo ao gitdir no Git >= 2.48 com ``worktree.useRelativePaths``.
+        points_back = (git_dir / back_pointer).samefile(worktree / ".git")
+    except (OSError, ValueError):
+        points_back = False
+    if not points_back:
+        raise RuntimeError(f"O gitdir de {worktree} não aponta de volta para este worktree.")
 
 
 def _git(*args: str, repository_path: Path | None = None) -> list[str]:
@@ -63,7 +88,9 @@ def _git(*args: str, repository_path: Path | None = None) -> list[str]:
                 "git",
                 *git_context,
                 "config",
-                "--local",
+                # Sem ``--local``: inclui ``include.path`` e ``config.worktree`` (D70);
+                # ``_git_env`` já tira as configs de sistema e global.
+                "--includes",
                 "--name-only",
                 "--get-regexp",
                 r"^filter\..*\.(clean|smudge|process)$",
@@ -116,6 +143,12 @@ class WorktreeManager:
         """Cria um worktree na branch mat/{run_id}, baseado na revisão escolhida."""
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", run_id):
             raise ValueError("run_id contém caracteres não permitidos para worktree/branch.")
+        base_dir, repo = self.base_dir.resolve(), repo_path.resolve()
+        if base_dir.is_relative_to(repo):
+            raise ValueError(
+                f"paths.worktrees ({base_dir}) fica dentro do repositório-alvo {repo}; "
+                "configure paths.worktrees com um caminho absoluto fora dele."
+            )
         worktree_path = self.base_dir / run_id
         branch_name = self.branch_name(run_id)
 

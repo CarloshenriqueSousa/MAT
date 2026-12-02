@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import re
+import shlex
 import sys
 import uuid
 from pathlib import Path
@@ -175,24 +176,25 @@ async def cmd_run(
                         branch=WorktreeManager.branch_name(run_id),
                     ),
                 )
-                shown = "\n".join(f"  {escape(f)}" for f in exc.files[:10])
+                shown = "\n".join(f"  {f}" for f in exc.files[:10])
                 more = f"\n  ... e mais {len(exc.files) - 10}" if len(exc.files) > 10 else ""
-                console.print(
-                    f"\n[bold yellow]⏸ Run {run_id} pausada: checkout sujo.[/bold yellow]\n"
-                    f"{escape(str(exc))}\n{shown}{more}\n"
-                    "Nada foi copiado nem apagado. Faça commit, stash ou descarte as "
-                    "alterações e inicie uma nova run."
+                # Nomes de arquivo vêm do repo-alvo: texto literal, sem markup nem emoji.
+                message = Text(f"\n⏸ Run {run_id} pausada: checkout sujo.\n", style="bold yellow")
+                message.append(
+                    _printable(
+                        f"{exc}\n{shown}{more}\nNada foi copiado nem apagado. Faça commit, "
+                        "stash ou descarte as alterações e inicie uma nova run."
+                    )
                 )
+                console.print(message)
                 return 0
             except ProjectError as exc:
-                console.print(
-                    f"[bold red]Não foi possível preparar o projeto:[/bold red] {escape(str(exc))}"
-                )
+                _print_error("Não foi possível preparar o projeto:", exc)
                 return 1
             console.print(
                 f"[green]Worktree criado:[/green] {escape(str(workspace.path))}\n"
                 f"Branch [b]{escape(workspace.branch)}[/b] a partir de "
-                f"{escape(workspace.base_ref)} @ {workspace.base_sha}"
+                f"{escape(_printable(workspace.base_ref))} @ {workspace.base_sha}"
             )
             assert workspace.path is not None
             try:
@@ -235,12 +237,13 @@ async def cmd_run(
         elif status == RunStatus.AWAITING_HUMAN:
             pause = await _latest_pause(db, run_id)
             if pause is not None:
-                _print_pause(run_id, *pause)
+                _print_pause(run_id, *pause, mode)
                 return 0
+            approve = f"mat resume {run_id}{_real_execution_option(mode)}"
             console.print(
                 f"\n[bold yellow]⏸ Run {run_id} pausada em checkpoint humano "
                 "(`awaiting_human`).[/bold yellow]\n"
-                f"Revise com `mat report {run_id}`; aprove com `mat resume {run_id}` "
+                f"Revise com `mat report {run_id}`; aprove com `{approve}` "
                 f"ou cancele com `mat resume {run_id} --reject`."
             )
             if mode == ExecutionMode.PLANNING:
@@ -268,6 +271,7 @@ def _resume_agents(
     llm: LLMClient | None,
     runner: DockerRunner | None,
     remediation: bool = False,
+    allow_real_execution: bool = True,
 ) -> AgentSet:
     """Conjunto para retomar ``run``: o mesmo modo com que ela foi criada (D53).
 
@@ -275,6 +279,7 @@ def _resume_agents(
     ``implementation``. Aprovar um plano ``implementation`` ou decidir uma pausa no meio
     da tentativa (testes existentes alterados, comando fora da política) liga os agentes
     reais sobre o worktree registrado (D61/D63/D64): a recusa volta ao Programador.
+    Isso exige ``allow_real_execution`` (D68/D70), qualquer que seja a data da run.
     """
     mode = ExecutionMode(run["execution_mode"]) if run is not None else None
     rejecting_plan = reject and pause_reason not in MID_ATTEMPT_PAUSES
@@ -296,6 +301,8 @@ def _resume_agents(
     ):
         return build_unwired_agents(mode)
     if mode == ExecutionMode.IMPLEMENTATION:
+        if not allow_real_execution:
+            raise RealExecutionNotAllowed
         if not run["worktree_path"] or not run["base_sha"]:
             raise AgentConfigError("A run não registra worktree e commit-base.")
         return build_implementation_agents(
@@ -354,7 +361,9 @@ async def cmd_resume(
     db_path: str | None = None,
     llm: LLMClient | None = None,
     runner: DockerRunner | None = None,
+    allow_real_execution: bool = True,
 ) -> int:
+    """Retoma uma run pausada; ``main`` passa ``allow_real_execution`` da opção (D68)."""
     config = load_config()
     db_file = Path(db_path) if db_path else Path(config.mat.paths.db)
     db = Database(db_file)
@@ -377,7 +386,19 @@ async def cmd_resume(
                 llm=llm,
                 runner=runner,
                 remediation=await _is_remediation(db, run_id),
+                allow_real_execution=allow_real_execution,
             )
+        except RealExecutionNotAllowed:
+            command = ["mat", "resume", run_id, *(["--reject"] if reject else []), _ALLOW_OPTION]
+            options = (("reason", reason), ("guidance", guidance), ("db", db_path))
+            command += [f"--{name}={value}" for name, value in options if value]
+            console.print(
+                Text(
+                    _printable(f"{_RESUME_REAL_EXECUTION_REQUIRED}\n  {shlex.join(command)}"),
+                    style="bold red",
+                )
+            )
+            return 1
         except (AgentConfigError, ValueError) as exc:
             console.print(f"[bold red]Não foi possível retomar:[/bold red] {escape(str(exc))}")
             return 1
@@ -387,7 +408,7 @@ async def cmd_resume(
                 run_id, approve=not reject, reason=reason, guidance=guidance
             )
         except ResumeError as exc:
-            console.print(f"[bold red]Não foi possível retomar:[/bold red] {exc}")
+            _print_error("Não foi possível retomar:", exc)
             return 1
 
         if pause_reason == PAUSE_FINAL_REVIEW and status in (
@@ -416,7 +437,7 @@ async def cmd_resume(
         if status == RunStatus.AWAITING_HUMAN:
             pause = await _latest_pause(db, run_id)
             if pause is not None:
-                _print_pause(run_id, *pause)
+                _print_pause(run_id, *pause, ExecutionMode(run["execution_mode"]))
                 return 0
             console.print(
                 "\n[bold yellow]⏸Pipeline pausado novamente (`awaiting_human`).[/bold yellow] "
@@ -506,7 +527,7 @@ async def cmd_cancel(run_id: str, *, reason: str = "", db_path: str | None = Non
         try:
             await cancel_run(db, run_id, reason)
         except ResumeError as exc:
-            console.print(f"[bold red]Não foi possível cancelar:[/bold red] {exc}")
+            _print_error("Não foi possível cancelar:", exc)
             return 1
         console.print(
             f"[yellow]Run {run_id} cancelada.[/yellow] O worktree e a branch, se existirem, "
@@ -544,10 +565,10 @@ async def cmd_report(run_id: str, db_path: str | None = None, *, show_diff: bool
         table.add_row("Planos Gerados", str(run["plan_count"]))
         table.add_row("Tentativas Totais", str(run["total_attempts"]))
         if run["repo_path"]:
-            table.add_row("Repositório", Text(run["repo_path"]))
-            table.add_row("Base", Text(f"{run['base_ref']} @ {run['base_sha']}"))
-            table.add_row("Branch de trabalho", Text(run["work_branch"] or "-"))
-            table.add_row("Worktree", Text(run["worktree_path"] or "não criado"))
+            table.add_row("Repositório", Text(_printable(run["repo_path"])))
+            table.add_row("Base", Text(_printable(f"{run['base_ref']} @ {run['base_sha']}")))
+            table.add_row("Branch de trabalho", Text(_printable(run["work_branch"] or "-")))
+            table.add_row("Worktree", Text(_printable(run["worktree_path"] or "não criado")))
 
         if baseline:
             table.add_row(
@@ -557,7 +578,7 @@ async def cmd_report(run_id: str, db_path: str | None = None, *, show_diff: bool
         pause = await _latest_pause(db, run_id) if run["status"] == "awaiting_human" else None
         if pause is not None:
             predicate, content = pause
-            table.add_row("Pausa", Text(f"{predicate}: {content.get('reason', '')}"))
+            table.add_row("Pausa", Text(_printable(f"{predicate}: {content.get('reason', '')}")))
 
         console.print(table)
         if pause is not None and pause[0] == "baseline_failing":
@@ -583,7 +604,7 @@ async def cmd_report(run_id: str, db_path: str | None = None, *, show_diff: bool
                     str(att["attempt_index"]),
                     att["status"],
                     str(att["tokens_used"]),
-                    att["failure_reason"] or "-",
+                    Text(_printable(att["failure_reason"] or "-")),  # texto do LLM, sem markup
                 )
             console.print(att_table)
 
@@ -656,25 +677,41 @@ async def _latest_pause(db: Database, run_id: str) -> tuple[str, dict] | None:
     return row["predicate"], content if isinstance(content, dict) else {}
 
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Controles C0/C1, mais os bidirecionais e de largura zero, que reordenam ou escondem texto.
+_CONTROL_CHARS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]"
+)
 
 
 def _printable(text: object) -> str:
     """Texto vindo do agente ou do repositório, sem caracteres de controle.
 
-    ``\\r`` e sequências ANSI podem reescrever a linha no terminal e esconder parte do
-    diff que a pessoa está aprovando; viram ``\\r``/``?`` visíveis.
+    ``\\r``, sequências ANSI e controles bidirecionais podem reescrever a linha no
+    terminal e esconder parte do diff que a pessoa está aprovando; viram ``\\r``/``?``
+    visíveis.
     """
     value = str(text).replace("\r\n", "\n").replace("\r", "\\r")
     return _CONTROL_CHARS.sub("?", value)
 
 
-def _print_pause(run_id: str, predicate: str, content: dict) -> None:
+def _print_error(title: str, detail: object) -> None:
+    """Erro com detalhe vindo da run ou do repo-alvo: texto literal, sem markup nem emoji."""
+    message = Text(f"{title} ", style="bold red")
+    message.append(_printable(detail))
+    console.print(message)
+
+
+def _real_execution_option(mode: ExecutionMode | None) -> str:
+    """A opção que a CLI exige para ligar os agentes reais de uma run ``implementation``."""
+    return f" {_ALLOW_OPTION}" if mode == ExecutionMode.IMPLEMENTATION else ""
+
+
+def _print_pause(run_id: str, predicate: str, content: dict, mode: ExecutionMode) -> None:
     body = Text()
     body.append(f"Motivo: {_BLOCKING_PAUSES[predicate]}.\n")
     for reason in content.get("reasons") or [content.get("reason", "")]:
         if reason:
-            body.append(f"  • {reason}\n")
+            body.append(f"  • {_printable(reason)}\n")
     if predicate == "baseline_failing":
         body.append(
             "\nNada foi editado e nenhum plano foi gerado. Corrija a base (ou escolha outra) "
@@ -684,14 +721,15 @@ def _print_pause(run_id: str, predicate: str, content: dict) -> None:
         files = content.get("modified_files") or []
         body.append("\nArquivos alterados no worktree (sem commit):\n")
         for path in files or ["(nenhum)"]:
-            body.append(f"  • {path}\n")
+            body.append(f"  • {_printable(path)}\n")
         body.append(
             "Revise o diff no worktree indicado pelo `mat report`; o MAT não faz commit, "
             "push nem PR.\n"
         )
     if predicate in FAILURE_PAUSES:
         body.append(
-            f"\nRetomar com orientação: mat resume {run_id} --guidance \"o que fazer\"\n"
+            "\nRetomar com orientação: "
+            f"mat resume {run_id}{_real_execution_option(mode)} --guidance \"o que fazer\"\n"
             f"Cancelar: mat cancel {run_id}\n"
         )
     elif predicate == "baseline_failing":
@@ -711,9 +749,11 @@ def _print_pause(run_id: str, predicate: str, content: dict) -> None:
     if predicate == "command_approval":
         body.append("\nComando pedido (roda no sandbox sem rede, dentro do worktree):\n")
         body.append(f"  {_printable(content.get('command', ''))}\n", style="bold")
+        # Aprovar e recusar voltam ao agente: ambos ligam os agentes reais (D68/D70).
         body.append(
-            f"\nAprovar (vale para este comando exato até o fim da run): mat resume {run_id}\n"
-            f"Recusar (o agente segue sem ele): mat resume {run_id} --reject\n"
+            "\nAprovar (vale para este comando exato até o fim da run): "
+            f"mat resume {run_id} {_ALLOW_OPTION}\n"
+            f"Recusar (o agente segue sem ele): mat resume {run_id} --reject {_ALLOW_OPTION}\n"
             "Para aprovar de forma permanente, inclua o comando em `commands.approved` "
             "no mat.yaml.\n"
         )
@@ -721,11 +761,12 @@ def _print_pause(run_id: str, predicate: str, content: dict) -> None:
         body.append("\nTestes existentes alterados (o diff vem do agente; leia com atenção):\n")
         for change in content.get("test_changes") or []:
             if isinstance(change, dict):
-                body.append(f"\n── {change.get('path', '?')}\n", style="bold")
-                body.append(f"{change.get('diff', '')}\n")
+                body.append(f"\n── {_printable(change.get('path', '?'))}\n", style="bold")
+                body.append(f"{_printable(change.get('diff', ''))}\n")
         body.append(
-            f"\nAprovar (vale só para este conteúdo exato): mat resume {run_id}\n"
-            f"Recusar (o Programador reverte e tenta de novo): mat resume {run_id} --reject\n"
+            f"\nAprovar (vale só para este conteúdo exato): mat resume {run_id} {_ALLOW_OPTION}\n"
+            "Recusar (o Programador reverte e tenta de novo): "
+            f"mat resume {run_id} --reject {_ALLOW_OPTION}\n"
         )
     body.append(f"Detalhes: mat report {run_id}")
     console.print(
@@ -807,25 +848,29 @@ def _print_baseline_outputs(content: dict) -> None:
     for key, title in (("pytest_output_tail", "pytest"), ("ruff_output_tail", "ruff")):
         output = content.get(key)
         if output:
-            console.print(Panel(Text(output), title=f"Saída do {title} na base", border_style="red"))
+            console.print(
+                Panel(
+                    Text(_printable(output)), title=f"Saída do {title} na base", border_style="red"
+                )
+            )
 
 
 def _print_plan(plan: Plan) -> None:
     """Mostra o plano para revisão humana; o conteúdo vem do LLM e nunca vira markup."""
     body = Text()
     body.append("Risco: ", style="bold")
-    body.append(f"{plan.risk_level}\n\n")
+    body.append(f"{_printable(plan.risk_level)}\n\n")
     body.append("Abordagem\n", style="bold")
-    body.append(f"{plan.approach}\n")
+    body.append(f"{_printable(plan.approach)}\n")
     body.append("\nArquivos impactados\n", style="bold")
     for path in plan.impacted_files or ["(nenhum informado)"]:
-        body.append(f"  • {path}\n")
+        body.append(f"  • {_printable(path)}\n")
     body.append("\nCenários de teste\n", style="bold")
     if not plan.test_scenarios:
         body.append("  (nenhum informado)\n")
     for scenario in plan.test_scenarios:
-        body.append(f"  • [{scenario.type}] {scenario.name}")
-        body.append(f": {scenario.description}\n" if scenario.description else "\n")
+        body.append(f"  • [{_printable(scenario.type)}] {_printable(scenario.name)}")
+        body.append(f": {_printable(scenario.description)}\n" if scenario.description else "\n")
     console.print(
         Panel(body, title=Text(f"Plano {plan.plan_index} ({plan.id})"), border_style="yellow")
     )
@@ -848,7 +893,7 @@ async def cmd_open(repo: str) -> int:
         repo_path = open_project(Path(repo))
         branches = await list_branches(repo_path)
     except ProjectError as exc:
-        console.print(f"[bold red]Não foi possível abrir o projeto:[/bold red] {escape(str(exc))}")
+        _print_error("Não foi possível abrir o projeto:", exc)
         return 1
     if not branches:
         console.print("[bold red]O repositório não tem branches.[/bold red]")
@@ -861,7 +906,8 @@ async def cmd_open(repo: str) -> int:
     console.print(
         Panel.fit(
             f"Projeto: {escape(str(selection.repo_path))}\n"
-            f"Branch-base: {escape(selection.name)} ({escape(selection.refname)})\n"
+            f"Branch-base: {escape(_printable(selection.name))} "
+            f"({escape(_printable(selection.refname))})\n"
             f"Commit: {selection.sha}",
             title="Branch-base confirmada",
             border_style="green",
@@ -870,7 +916,7 @@ async def cmd_open(repo: str) -> int:
     console.print(
         "Para iniciar uma run nesta base:\n"
         f'  mat run "<pedido>" --repo "{escape(str(selection.repo_path))}" '
-        f'--base "{escape(selection.name)}" --base-sha {selection.sha} --plan-only\n'
+        f'--base "{escape(_printable(selection.name))}" --base-sha {selection.sha} --plan-only\n'
         "--plan-only só gera o plano; para a execução real, troque por "
         "--allow-real-execution."
     )
@@ -885,6 +931,16 @@ _REAL_EXECUTION_REQUIRED = (
 _ALLOW_REAL_EXECUTION_HELP = (
     "Confirma a execução real: o LLM edita o worktree e o código do projeto roda no sandbox (D68)"
 )
+_ALLOW_OPTION = "--allow-real-execution"
+_RESUME_REAL_EXECUTION_REQUIRED = (
+    "Retomar esta run liga os agentes reais: o LLM edita o worktree e o código do projeto "
+    "roda no sandbox, que ainda não passou pelo endurecimento da onda 2 (D68). Para "
+    "confirmar a execução real, repita com:"
+)
+
+
+class RealExecutionNotAllowed(Exception):
+    """A retomada ligaria os agentes reais sem ``--allow-real-execution`` (D68)."""
 
 
 def _requires_real_execution_consent(args: argparse.Namespace) -> bool:
@@ -939,6 +995,9 @@ def main() -> None:
         help="Orientação para retomar uma pausa por falha (vira contexto do agente)",
     )
     resume_parser.add_argument("--db", type=str, default=None, help="Caminho do banco SQLite")
+    resume_parser.add_argument(
+        "--allow-real-execution", action="store_true", help=_ALLOW_REAL_EXECUTION_HELP
+    )
 
     # mat remediate <run_id>
     remediate_parser = subparsers.add_parser(
@@ -997,6 +1056,7 @@ def main() -> None:
                 reason=args.reason,
                 guidance=args.guidance,
                 db_path=args.db,
+                allow_real_execution=args.allow_real_execution,
             )
         )
         sys.exit(exit_code)
