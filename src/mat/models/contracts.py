@@ -87,6 +87,8 @@ class Implementation(BaseModel):
     modified_files: list[str] = Field(default_factory=list)
     test_files_added: list[str] = Field(default_factory=list)
     diff: str = ""
+    # Motivo de parada do loop do Programador (D71): completed, max_turns, budget_*.
+    exit_reason: str = "completed"
 
 
 class ReviewResult(BaseModel):
@@ -94,6 +96,7 @@ class ReviewResult(BaseModel):
     issues: list[str] = Field(default_factory=list)
     meets_task_objective: bool = True
     feedback: str = ""
+    exit_reason: str = "completed"
 
 
 class TestFileChange(BaseModel):
@@ -128,6 +131,7 @@ class TestResult(BaseModel):
 
 class Verdict(BaseModel):
     approved: bool
-    criteria: dict[str, bool] = Field(default_factory=dict)
+    # ``None`` = critério não avaliado (reprovação automática, D71).
+    criteria: dict[str, bool | None] = Field(default_factory=dict)
     evidence_cited: list[str] = Field(default_factory=list)
     rationale: str = ""

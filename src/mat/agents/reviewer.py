@@ -38,6 +38,8 @@ Regras Estritas:
 ```
 """
 
+BUDGET_EXHAUSTED_ISSUE = "orçamento esgotado antes da revisão"
+
 
 class ReviewerAgent:
     def __init__(
@@ -97,6 +99,13 @@ class ReviewerAgent:
 Execute `pytest` e `ruff` via ferramenta `bash`, inspecione os arquivos alterados e retorne seu veredito em JSON.
 """
         result = await agent_loop.run(user_prompt=user_prompt, budget=budget, max_turns=10)
+        if result.total_tokens_used == 0 and result.exit_reason.startswith("budget"):
+            return ReviewResult(
+                approved=False,
+                issues=[BUDGET_EXHAUSTED_ISSUE],
+                meets_task_objective=False,
+                exit_reason=result.exit_reason,
+            )
 
         # Parse do resultado JSON na mensagem final; sem JSON válido, nada é aprovado.
         approved = False
@@ -106,9 +115,10 @@ Execute `pytest` e `ruff` via ferramenta `bash`, inspecione os arquivos alterado
 
         data = extract_json_object(result.final_text)
         if data is not None:
-            approved = data.get("approved") is True
-            issues = [str(item) for item in data.get("issues") or []]
             meets_objective = data.get("meets_task_objective") is True
+            # Aprovar sem atender ao objetivo é contraditório; o objetivo prevalece (D71).
+            approved = data.get("approved") is True and meets_objective
+            issues = [str(item) for item in data.get("issues") or []]
             feedback = str(data.get("feedback", feedback))
 
         return ReviewResult(
@@ -116,4 +126,5 @@ Execute `pytest` e `ruff` via ferramenta `bash`, inspecione os arquivos alterado
             issues=issues,
             meets_task_objective=meets_objective,
             feedback=feedback,
+            exit_reason=result.exit_reason,
         )

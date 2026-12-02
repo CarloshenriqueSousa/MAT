@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from mat.agents.llm import LLMClient
-from mat.engine.budget import AttemptBudget
+from mat.engine.budget import AttemptBudget, ReservedBudget
 from mat.tools.command_policy import CommandApprovalRequired
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,17 @@ def _limit_tool_output(text: str) -> str:
     )
 
 
+# Motivo de parada do loop do MAT (D71); distinto do ``stop_reason`` da API.
+ExitReason = Literal["completed", "max_turns", "budget_tokens", "budget_time"]
+
+
 @dataclass
 class LoopResult:
     final_text: str
     turns_executed: int
     total_tokens_used: int
     history: list[dict[str, Any]] = field(default_factory=list)
+    exit_reason: ExitReason = "completed"
 
 
 class AgentLoop:
@@ -61,7 +66,7 @@ class AgentLoop:
     async def run(
         self,
         user_prompt: str,
-        budget: AttemptBudget | None = None,
+        budget: AttemptBudget | ReservedBudget | None = None,
         max_turns: int = 30,
     ) -> LoopResult:
         """Executes the autonomous agent turn-by-turn until completion or budget exhaustion."""
@@ -69,12 +74,14 @@ class AgentLoop:
         total_tokens = 0
         turn = 0
         final_text = ""
+        exit_reason: ExitReason = "max_turns"
 
         while turn < max_turns:
             turn += 1
 
             if budget and budget.is_exhausted:
                 logger.warning("Budget esgotado antes do turno %d.", turn)
+                exit_reason = "budget_tokens" if budget.is_token_exhausted else "budget_time"
                 break
 
             response = await self.llm.call(
@@ -110,6 +117,7 @@ class AgentLoop:
 
             # Se não houver chamadas de ferramenta, o agente concluiu sua vez
             if not tool_calls or response.stop_reason == "end_turn":
+                exit_reason = "completed"
                 break
 
             # Executa ferramentas e monta resposta de tool_result
@@ -154,4 +162,5 @@ class AgentLoop:
             turns_executed=turn,
             total_tokens_used=total_tokens,
             history=messages,
+            exit_reason=exit_reason,
         )
