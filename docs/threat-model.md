@@ -29,8 +29,8 @@
 - O `.git` do worktree é mascarado no container, e um `.git` que seja symlink é recusado antes de chamar o Docker
 - Saída limitada (D69): stdout e stderr são lidos em streaming, com teto de 2 MiB por stream (cabeça + cauda, marca e `truncated=True`); o excedente é lido e descartado. A saída de ferramenta enviada ao LLM tem teto próprio de 16.000 caracteres, também para erros
 - `--log-driver none`: o Docker não grava a saída do container em log no disco do host (D69)
-- Testes de integração (`tests/integration/`, Docker real na CI) cobrem: rede bloqueada, rootfs somente leitura, limites de memória e pids, uid não-root, capabilities, no-new-privileges, timeout com remoção do container, máscara do `.git` (com o worktree `rw`), mount `ro`, escrita recusada no baseline e teto de 2 MiB do stdout
-- Só teste unitário, sem Docker: repasse de `ro` no gate e no Tester, máscara do `.git` com o worktree `ro`, recusa do `.git` symlink (simulado), teto de 2 MiB do stderr, teto de 16.000 caracteres ao LLM e a flag `--log-driver none`
+- Testes de integração (`tests/integration/`, Docker real na CI) cobrem: rede bloqueada, rootfs somente leitura, limites de memória e pids, uid não-root, capabilities, no-new-privileges, timeout com remoção do container, máscara do `.git` com o worktree `rw` e com o `ro` (com o `ro`, só o `.git` como arquivo), mount `ro`, escrita recusada no baseline e teto de 2 MiB do stdout
+- Só teste unitário, sem Docker: repasse de `ro` no gate e no Tester, recusa do `.git` symlink (simulado), teto de 2 MiB do stderr, teto de 16.000 caracteres ao LLM e a flag `--log-driver none`
 - Sem teste: limite de CPU, gid do `--user` e opções do tmpfs (`noexec`, `nosuid`, tamanho); a escrita em `/tmp` só é exercitada indiretamente, pelos dados de cobertura
 
 ### 2. Separação host vs container

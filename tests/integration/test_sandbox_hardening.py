@@ -63,6 +63,8 @@ async def test_verification_cannot_rewrite_tests_and_still_measures(tmp_path):
         '        Path(__file__).write_text("", encoding="utf-8")\n'
     )
     target.write_text(source, encoding="utf-8")
+    git_marker = tmp_path / ".git"
+    git_marker.write_text("gitdir: /host/.git\n")
 
     baseline = await BaselineMeasurer(DockerRunner()).measure("run_1", tmp_path)
 
@@ -71,7 +73,8 @@ async def test_verification_cannot_rewrite_tests_and_still_measures(tmp_path):
     assert baseline.coverage_pct > 0
     assert baseline.ruff_clean, baseline.ruff_output
     assert target.read_text(encoding="utf-8") == source
-    assert [path for path in tmp_path.rglob("*") if path.is_file()] == [target]
+    assert git_marker.read_text() == "gitdir: /host/.git\n"
+    assert sorted(path for path in tmp_path.rglob("*") if path.is_file()) == [git_marker, target]
 
 
 async def test_container_runs_as_the_non_root_host_user(tmp_path):
