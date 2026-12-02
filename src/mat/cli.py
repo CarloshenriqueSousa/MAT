@@ -924,18 +924,17 @@ async def cmd_open(repo: str) -> int:
 
 
 _REAL_EXECUTION_REQUIRED = (
-    "O modo implementation executa o LLM editando o worktree e roda o código do projeto "
-    "no sandbox, que ainda não passou pelo endurecimento da onda 2 (D68). Use --plan-only "
-    "para só gerar o plano, ou --allow-real-execution para confirmar a execução real."
+    "O modo implementation executa o LLM editando o worktree e roda o código do projeto, "
+    "não confiável, no sandbox (D68). Use --plan-only para só gerar o plano, ou "
+    "--allow-real-execution para confirmar a execução real."
 )
 _ALLOW_REAL_EXECUTION_HELP = (
     "Confirma a execução real: o LLM edita o worktree e o código do projeto roda no sandbox (D68)"
 )
 _ALLOW_OPTION = "--allow-real-execution"
 _RESUME_REAL_EXECUTION_REQUIRED = (
-    "Retomar esta run liga os agentes reais: o LLM edita o worktree e o código do projeto "
-    "roda no sandbox, que ainda não passou pelo endurecimento da onda 2 (D68). Para "
-    "confirmar a execução real, repita com:"
+    "Retomar esta run liga os agentes reais: o LLM edita o worktree e o código do projeto, "
+    "não confiável, roda no sandbox (D68). Para confirmar a execução real, repita com:"
 )
 
 
