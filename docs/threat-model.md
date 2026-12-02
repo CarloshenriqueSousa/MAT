@@ -22,8 +22,16 @@
 - Rootfs somente leitura (`--read-only`) com `/tmp` gravável
 - Limites de CPU, memória e pids (`--cpus`, `--memory`, `--pids-limit`)
 - `--user` com uid/gid do host para não criar arquivos como root
+- `--cap-drop ALL` e `--security-opt no-new-privileges`: nenhuma capability e nenhuma escalada por setuid/setgid (D69)
 - Timeout por comando; ao expirar, o runner envia `docker kill` ao container nomeado
-- O worktree é montado com escrita habilitada para ferramentas de edição e execução; portanto, o container pode alterar qualquer arquivo desse worktree
+- Verificação somente leitura (D69): baseline, gate e Tester montam o worktree `ro`; a imagem leva os caches e os dados de cobertura para `/tmp` (tmpfs), e o código sob teste não altera testes nem fontes durante a própria verificação
+- O `bash` do Programador e do Corretor continua com o worktree gravável; portanto, esses comandos podem alterar qualquer arquivo dele
+- O `.git` do worktree é mascarado no container, e um `.git` que seja symlink é recusado antes de chamar o Docker
+- Saída limitada (D69): stdout e stderr são lidos em streaming, com teto de 2 MiB por stream (cabeça + cauda, marca e `truncated=True`); o excedente é lido e descartado. A saída de ferramenta enviada ao LLM tem teto próprio de 16.000 caracteres, também para erros
+- `--log-driver none`: o Docker não grava a saída do container em log no disco do host (D69)
+- Testes de integração (`tests/integration/`, Docker real na CI) cobrem: rede bloqueada, rootfs somente leitura, limites de memória e pids, uid não-root, capabilities, no-new-privileges, timeout com remoção do container, máscara do `.git` com o worktree `rw` e com o `ro` (com o `ro`, só o `.git` como arquivo), mount `ro`, escrita recusada no baseline e teto de 2 MiB do stdout
+- Só teste unitário, sem Docker: repasse de `ro` no gate e no Tester, recusa do `.git` symlink (simulado), teto de 2 MiB do stderr, teto de 16.000 caracteres ao LLM e a flag `--log-driver none`
+- Sem teste: limite de CPU, gid do `--user` e opções do tmpfs (`noexec`, `nosuid`, tamanho); a escrita em `/tmp` só é exercitada indiretamente, pelos dados de cobertura
 
 ### 2. Separação host vs container
 - **No host**: edição de arquivos (view/str_replace/create/insert) com resolução de path que bloqueia escape do worktree por traversal ou symlink, e match único no str_replace
@@ -65,7 +73,7 @@
 - Nenhuma edição antes da aprovação humana do plano; a aprovação é um comando explícito (`mat resume`)
 - O Programador edita só arquivos do worktree (handlers com validação de path, D16) e executa comandos só no container; o MAT não faz commit, push nem PR
 - O Corretor recebe as mesmas ferramentas, mas a instrução é não editar; isso **não** é uma garantia técnica: ele pode alterar o worktree, e o gate e a revisão humana valem sobre o estado final
-- O gate determinístico (anti-cheat, Ruff, pytest, cobertura vs baseline) roda no sandbox sobre o próprio worktree, não ainda em container novo com testes originais (D19)
+- O gate determinístico (anti-cheat, Ruff, pytest, cobertura vs baseline) roda no sandbox sobre o próprio worktree, montado somente leitura (D69), não ainda em container novo com testes originais (D19)
 - Gate aprovado não conclui a run: Tester e Verificador rodam em seguida (D62), e mesmo com o Verificador aprovando a run pausa em `final_review` para revisão humana do diff; o veredito do Verificador é evidência, não autorização
 - Testes existentes alterados só passam com aprovação humana do conteúdo exato (hash da seção do diff, D63); o diff é recalculado do worktree pelo gate, não aceito do Programador. `conftest.py`, configuração de testes e skips continuam bloqueados sem aprovação possível
 - Política de comandos (D64): sem aprovação, os agentes só rodam validação conhecida e leitura; outros programas, `python -c`/scripts, variáveis de ambiente, redirecionamento para arquivo, substituição de comando, here-doc e comandos ininterpretáveis pausam a run antes de rodar. É uma camada de visibilidade e controle, não o isolamento: o container sem rede continua sendo a fronteira. Limitação conhecida: comandos liberados ainda podem ler qualquer arquivo do worktree e `pytest` executa código do repositório (como já ocorria)
@@ -77,7 +85,11 @@
 
 ## Riscos residuais
 - Container compartilha kernel com o host (defesa em camadas, não fronteira para código não confiável)
-- Worktree gravável expõe todos os arquivos daquele worktree ao processo no container
+- O worktree gravável expõe todos os arquivos dele à escrita só no `bash` do Programador e do Corretor; na verificação (`ro`), eles continuam legíveis pelo processo no container
+- O `ro` não desfaz alterações que o Programador já fez em `conftest.py` ou na configuração: a D19 continua pendente, e isso segue coberto pelas checagens do gate (seção 4, D63)
+- Uso de disco: o worktree gravável do `bash` não tem cota, e o `/tmp` é um tmpfs de até 512 MiB por container (memória, podendo ir para o swap do host)
+- A marca de truncado é texto e pode ser imitada pela saída do código-alvo; o indício confiável é `CommandResult.truncated`
+- Testes do projeto-alvo que escrevem no próprio repositório falham já no baseline (`baseline_failing`). O `ro` também atinge relatórios do pytest configurados para gravar no repositório, como `addopts` com `--cov-report=xml` (verificado fora do Docker, com `coverage.xml` em destino não gravável: os testes passam, mas o pytest sai com INTERNALERROR e código 3, o que viraria `baseline_failing`; `--cov-report=html` e `--junitxml` também gravam arquivos, mas não foram executados)
 - A CLI usa o conjunto simulado (`GateStub`) sem projeto e, com `--repo`, os conjuntos `implementation` (todos os agentes reais, pausa em `final_review`) ou `planning` (`--plan-only`); o conjunto real completo (`build_real_agents`) ainda não é exposto pela CLI
 - Ferramentas do Corretor permitem escrita no worktree (ver seção 9)
 - O diff inclui arquivos novos regulares, mas symlinks novos são omitidos da evidência e devem ser rejeitados antes de uma revisão final

@@ -13,6 +13,23 @@ from mat.tools.command_policy import CommandApprovalRequired
 
 logger = logging.getLogger(__name__)
 
+TOOL_OUTPUT_MAX_CHARS = 16_000
+_TOOL_OUTPUT_HEAD_CHARS = TOOL_OUTPUT_MAX_CHARS // 4
+_TOOL_OUTPUT_TAIL_CHARS = TOOL_OUTPUT_MAX_CHARS - _TOOL_OUTPUT_HEAD_CHARS
+
+
+def _limit_tool_output(text: str) -> str:
+    """Mantém o começo e o final da saída e avisa o modelo do que foi cortado."""
+    omitted = len(text) - TOOL_OUTPUT_MAX_CHARS
+    if omitted <= 0:
+        return text
+    return (
+        f"{text[:_TOOL_OUTPUT_HEAD_CHARS]}\n"
+        f"[... saída truncada pelo MAT: {omitted} caracteres omitidos; "
+        "use view_range ou um comando mais específico ...]\n"
+        f"{text[-_TOOL_OUTPUT_TAIL_CHARS:]}"
+    )
+
 
 @dataclass
 class LoopResult:
@@ -125,7 +142,7 @@ class AgentLoop:
                     {
                         "type": "tool_result",
                         "tool_use_id": tool_id,
-                        "content": res_content,
+                        "content": _limit_tool_output(res_content),
                         "is_error": is_error,
                     }
                 )
