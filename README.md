@@ -192,24 +192,28 @@ tentativa em estado explícito e pausam o run para intervenção humana.
 O campo `execution_mode` registra se uma run é `simulation`, `planning`,
 `implementation`, `real` ou `unknown` (execuções anteriores à migração). Sem projeto,
 a CLI grava `simulation`; um status `passed` nessa modalidade significa apenas que os
-stubs percorreram o fluxo, não que o código do projeto foi validado. Com `--repo`, a
-run é `implementation` (D61): o plano do Analista real sempre aguarda aprovação
-(`mat report <run_id>` mostra o plano); aprovar com `mat resume` faz o Programador
+stubs percorreram o fluxo, não que o código do projeto foi validado. Com `--repo` e
+`--allow-real-execution`, a run é `implementation` (D61/D68): o plano do Analista real
+sempre aguarda aprovação (`mat report <run_id>` mostra o plano); aprovar com
+`mat resume <run_id> --allow-real-execution` faz o Programador
 editar o worktree (sem commit/push), o Corretor revisar e o gate, o Tester e o
 Verificador validarem no sandbox (D62). Uma falha de validação volta uma vez ao
 Programador; se persistir, a run pausa com `validation_failed` pedindo orientação. Com
 tudo aprovado, a run pausa com `final_review` para a sua revisão e nunca é marcada
 `passed` antes dela. Se o Programador alterar um teste que já existia, a run pausa com
-`test_change_approval` e mostra o diff: `mat resume` aprova aquele conteúdo exato e
-`--reject` devolve a recusa ao Programador (D63). Os agentes só rodam sem pedir aprovação
+`test_change_approval` e mostra o diff: `mat resume <run_id> --allow-real-execution`
+aprova aquele conteúdo exato e `--reject --allow-real-execution` devolve a recusa ao
+Programador (D63); o mesmo vale para `command_approval`. Os agentes só rodam sem pedir aprovação
 pytest, Ruff e comandos de leitura; qualquer outro comando pausa com `command_approval`
 (aprovações permanentes vão em `commands.approved` no `mat.yaml`, D64). Na revisão final,
 `mat report <run_id> --diff` mostra diff, testes, alertas, erros e métricas; `mat resume`
 aceita a entrega (run `passed`) e `--reject` a recusa, e o worktree fica sem commit para
 você publicar manualmente (D65). Pausas por falha são retomadas com
-`mat resume <run_id> --guidance "..."` (refaz a análise ou abre uma tentativa nova) e
+`mat resume <run_id> --guidance "..."` (refaz a análise ou, numa run `implementation`,
+com `--allow-real-execution`, abre uma tentativa nova) e
 `mat cancel <run_id>` cancela runs pausadas ou pendentes (D66). Se a base já falha, o MAT
-propõe corrigi-la numa run separada: `mat remediate <run_id>` aceita a proposta (D67).
+propõe corrigi-la numa run separada: `mat remediate <run_id> --allow-real-execution`
+aceita a proposta (D67).
 `--plan-only` só gera o plano
 (`planning`, D59). O modo `real` ainda não é usado pela CLI.
 

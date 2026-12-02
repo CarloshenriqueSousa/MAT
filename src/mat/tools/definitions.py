@@ -49,6 +49,29 @@ TEXT_EDITOR_TOOL_SCHEMA: dict[str, Any] = {
     },
 }
 
+# Corretor (D12/D70): o mesmo ``text_editor``, só com ``view``.
+_EDITOR_PROPERTIES = TEXT_EDITOR_TOOL_SCHEMA["input_schema"]["properties"]
+TEXT_EDITOR_VIEW_ONLY_TOOL_SCHEMA: dict[str, Any] = {
+    "name": "text_editor",
+    "description": (
+        "Leitura de arquivos do repositório com numeração de linhas (somente view). "
+        "Este agente não altera arquivos."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "command": {
+                "type": "string",
+                "enum": ["view"],
+                "description": "Comando a ser executado.",
+            },
+            "path": _EDITOR_PROPERTIES["path"],
+            "view_range": _EDITOR_PROPERTIES["view_range"],
+        },
+        "required": ["command", "path"],
+    },
+}
+
 BASH_TOOL_SCHEMA: dict[str, Any] = {
     "name": "bash",
     "description": (

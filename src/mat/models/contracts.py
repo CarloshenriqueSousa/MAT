@@ -102,7 +102,7 @@ class TestFileChange(BaseModel):
     __test__ = False  # not a pytest test class
     path: str
     sha256: str  # hash da seção do diff; a aprovação vale só para esse conteúdo
-    diff: str = ""  # trecho do diff para revisão humana (pode estar truncado)
+    diff: str = ""  # seção inteira do diff, a mesma do hash, para revisão humana (D70)
 
 
 class DeterministicGateResult(BaseModel):
