@@ -11,7 +11,7 @@ dependencies = [
     "aiosqlite>=0.22",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
-    "anthropic>=2.12.0",
+    "anthropic>=2.17.0",
     "rich>=15",
 ]
 
