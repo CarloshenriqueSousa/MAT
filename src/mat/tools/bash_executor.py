@@ -18,10 +18,12 @@ class BashHandler:
         worktree_root: Path,
         runner: DockerRunner,
         policy: CommandPolicy | None = None,
+        read_only: bool = False,
     ) -> None:
         self.worktree_root = worktree_root
         self.runner = runner
         self.policy = policy or CommandPolicy()
+        self.read_only = read_only
 
     async def execute(self, command: str) -> str:
         """Executes bash command in Docker sandbox and formats the output.
@@ -39,7 +41,9 @@ class BashHandler:
         if not decision.allowed:
             raise CommandApprovalRequired(normalized, decision.reason)
 
-        res = await self.runner.run_command(self.worktree_root, ["bash", "-c", command])
+        # Só repassa quando ligado: o Programador mantém a chamada de sempre (rw).
+        options = {"read_only": True} if self.read_only else {}
+        res = await self.runner.run_command(self.worktree_root, ["bash", "-c", command], **options)
 
         output_parts: list[str] = []
         if res.stdout:

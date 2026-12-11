@@ -20,7 +20,6 @@ _SECTION_START = re.compile(r"^diff --git ", re.MULTILINE)
 _BARE_SECTION_START = re.compile(r"^--- (?:a/|/dev/null$)", re.MULTILINE)
 _HEADER = re.compile(r"^diff --git a/(.+) b/(.+)$")
 _TEST_FILE_NAME = re.compile(r"^(test_.*|.*_test)\.py$")
-TEST_CHANGE_DIFF_LIMIT = 4000
 
 
 @dataclass(frozen=True)
@@ -85,7 +84,7 @@ def find_existing_test_changes(diff: str) -> list[TestFileChange]:
             TestFileChange(
                 path=file_diff.old_path,
                 sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                diff=text if len(text) <= TEST_CHANGE_DIFF_LIMIT else text[:TEST_CHANGE_DIFF_LIMIT] + "\n…",
+                diff=text,
             )
         )
     return changes

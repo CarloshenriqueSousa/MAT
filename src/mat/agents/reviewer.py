@@ -13,7 +13,7 @@ from mat.sandbox.docker_runner import DockerRunner
 from mat.settings import AgentProfile
 from mat.tools.bash_executor import BashHandler
 from mat.tools.command_policy import CommandPolicy
-from mat.tools.definitions import BASH_TOOL_SCHEMA, TEXT_EDITOR_TOOL_SCHEMA
+from mat.tools.definitions import BASH_TOOL_SCHEMA, TEXT_EDITOR_VIEW_ONLY_TOOL_SCHEMA
 from mat.tools.text_editor import TextEditorHandler
 
 DEFAULT_REVIEWER_SYSTEM_PROMPT = """Você é o Agente Corretor (Reviewer) do pipeline MAT.
@@ -55,8 +55,9 @@ class ReviewerAgent:
         self.runner = docker_runner
         self.system_prompt = system_prompt
 
-        self.editor = TextEditorHandler(worktree_path)
-        self.bash = BashHandler(worktree_path, docker_runner, command_policy)
+        # Só aponta, não corrige (D12/D51): editor só com view e worktree montado ro (D70).
+        self.editor = TextEditorHandler(worktree_path, allow_write=False)
+        self.bash = BashHandler(worktree_path, docker_runner, command_policy, read_only=True)
 
     async def review(
         self,
@@ -68,7 +69,7 @@ class ReviewerAgent:
     ) -> ReviewResult:
         """Inspeciona o código, executa validações e decide aprovação."""
         # Corretor tem acesso a ferramentas de leitura e execução de testes
-        tools = [TEXT_EDITOR_TOOL_SCHEMA, BASH_TOOL_SCHEMA]
+        tools = [TEXT_EDITOR_VIEW_ONLY_TOOL_SCHEMA, BASH_TOOL_SCHEMA]
         dispatchers = {
             "text_editor": self.editor.execute,
             "bash": self.bash.execute,
