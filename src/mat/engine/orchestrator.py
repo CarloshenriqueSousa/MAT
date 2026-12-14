@@ -37,7 +37,7 @@ from pydantic import BaseModel, Field, ValidationError
 from mat.agents.errors import AgentExecutionError, AmbiguousTaskError, BaselineFailingError
 from mat.db.connection import Database
 from mat.db.repos import AttemptsRepo, CheckpointsRepo, EvidenceRepo, RunsRepo, TasksRepo
-from mat.engine.budget import AttemptBudget
+from mat.engine.budget import AttemptBudget, ReservedBudget
 from mat.engine.state_machine import (
     AttemptStatus,
     ExecutionMode,
@@ -114,6 +114,18 @@ EVIDENCE_OUTPUT_TAIL = 4000
 
 def _tail(text: str, limit: int = EVIDENCE_OUTPUT_TAIL) -> str:
     return text if len(text) <= limit else "…" + text[-limit:]
+
+
+# Causa legível de cada ``exit_reason`` anormal do loop (D71).
+_STOP_CAUSES = {
+    "max_turns": "limite de turnos",
+    "budget_tokens": "orçamento de tokens",
+    "budget_time": "orçamento de tempo",
+}
+
+
+def _stop_cause(exit_reason: str) -> str:
+    return _STOP_CAUSES.get(exit_reason, exit_reason)
 
 
 def _baseline_failure_content(error: BaselineFailingError) -> dict[str, Any]:
@@ -328,7 +340,7 @@ class ProgrammerAgent(Protocol):
         *,
         task_description: str,
         feedback: str = "",
-        budget: AttemptBudget | None = None,
+        budget: AttemptBudget | ReservedBudget | None = None,
     ) -> Implementation: ...
 
 
@@ -1174,7 +1186,19 @@ class PipelineOrchestrator:
                             f"Comando requer aprovação: {request.command}",
                             pending_command=request,
                         )
+                    if review is None:
+                        return AttemptOutcome(
+                            impl,
+                            f"Programador parou por {_stop_cause(impl.exit_reason)} "
+                            "antes de concluir",
+                        )
                     if not review.approved:
+                        if review.exit_reason != "completed":
+                            return AttemptOutcome(
+                                impl,
+                                f"Corretor parou por {_stop_cause(review.exit_reason)} "
+                                f"antes de aprovar: {review.issues}",
+                            )
                         # O laço do Corretor só devolve reprovação com as rodadas esgotadas.
                         return AttemptOutcome(
                             impl,
@@ -1434,13 +1458,20 @@ class PipelineOrchestrator:
         feedback: str,
         budget: AttemptBudget,
         rounds_used: int = 0,
-    ) -> tuple[Implementation, ReviewResult, int]:
+    ) -> tuple[Implementation, ReviewResult | None, int]:
         """Programador -> Corretor, até esgotar `max_review_rounds` (já usadas: ``rounds_used``).
 
-        O orçamento é repassado aos agentes, que registram o consumo real de tokens.
-        Devolve também as rodadas de correção consumidas até aqui.
+        O orçamento é repassado aos agentes, que registram o consumo real de tokens; o
+        Programador recebe uma visão que reserva a fatia do Corretor (D71). Devolve também
+        as rodadas de correção consumidas até aqui. Se o Programador parar antes de
+        concluir, registra ``agent_stopped`` e devolve a revisão ``None``, sem Corretor.
         """
-        max_rounds = self.config.mat.limits.max_review_rounds
+        limits = self.config.mat.limits
+        max_rounds = limits.max_review_rounds
+        share = limits.reviewer_budget_share
+        programmer_budget = budget.reserve(
+            int(share * budget.token_budget), share * budget.timeout_seconds
+        )
         while True:
             impl = await self._dispatch_agent(
                 run_id=run_id,
@@ -1453,9 +1484,24 @@ class PipelineOrchestrator:
                     current_plan,
                     task_description=task_description,
                     feedback=feedback,
-                    budget=budget,
+                    budget=programmer_budget,
                 ),
             )
+            if impl.exit_reason != "completed":
+                await self.evidence.record_evidence(
+                    run_id=run_id,
+                    attempt_id=attempt_id,
+                    agent_type="orchestrator",
+                    predicate="agent_stopped",
+                    content={
+                        "agent": "programmer",
+                        "exit_reason": impl.exit_reason,
+                        "tokens_used": budget.tokens_used,
+                        "elapsed_ms": budget.elapsed_ms,
+                        "changed_files": impl.modified_files,
+                    },
+                )
+                return impl, None, rounds_used
             review = await self._dispatch_agent(
                 run_id=run_id,
                 attempt_id=attempt_id,

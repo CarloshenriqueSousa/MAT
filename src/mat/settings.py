@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -39,7 +39,10 @@ class LimitsConfig(BaseModel):
     # D43: no máximo uma rodada automática de correção Programador <- Corretor.
     max_review_rounds: int = Field(default=1, ge=0)
     token_budget_per_attempt: int = 80_000
-    timeout_seconds_per_attempt: int = 300
+    # D71: ao menos 2x ``sandbox.timeout_seconds`` (validado em ``MatConfig``).
+    timeout_seconds_per_attempt: int = 1800
+    # D71: fatia do orçamento da tentativa reservada ao Corretor; o Programador para antes.
+    reviewer_budget_share: float = Field(default=0.25, ge=0, le=0.9)
 
 
 class SandboxConfig(BaseModel):
@@ -77,6 +80,26 @@ class MatConfig(BaseModel):
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     gate: GateConfig = Field(default_factory=GateConfig)
     commands: CommandsConfig = Field(default_factory=CommandsConfig)
+
+    @model_validator(mode="after")
+    def _attempt_fits_commands(self) -> MatConfig:
+        """A tentativa precisa caber comandos do sandbox, inclusive na fatia do Corretor (D71)."""
+        attempt = self.limits.timeout_seconds_per_attempt
+        command = self.sandbox.timeout_seconds
+        if attempt < 2 * command:
+            raise ValueError(
+                f"limits.timeout_seconds_per_attempt ({attempt}) precisa ser ao menos 2x "
+                f"sandbox.timeout_seconds ({command}): um só comando lento consumiria a "
+                "tentativa inteira"
+            )
+        if self.limits.reviewer_budget_share * attempt < command:
+            raise ValueError(
+                f"limits.reviewer_budget_share x limits.timeout_seconds_per_attempt "
+                f"({self.limits.reviewer_budget_share} x {attempt}) precisa ser ao menos "
+                f"sandbox.timeout_seconds ({command}): o Corretor precisa rodar ao menos "
+                "um pytest"
+            )
+        return self
 
 
 # ── agents.yaml models ──────────────────────────────────────────────────────

@@ -14,7 +14,10 @@ limits:
   dispatch_retry_backoff_seconds: 5.0
   max_review_rounds: 1
   token_budget_per_attempt: 80000
-  timeout_seconds_per_attempt: 300
+  # D71: ao menos 2x sandbox.timeout_seconds; a fatia do Corretor precisa caber um comando.
+  timeout_seconds_per_attempt: 1800
+  # D71: fatia do orçamento (tokens e tempo) reservada ao Corretor; o Programador para antes.
+  reviewer_budget_share: 0.25
 
 sandbox:
   image: "mat-sandbox:latest"

@@ -40,6 +40,14 @@ Regras de Avaliação (Baseadas no estudo MAST NeurIPS 2025):
 ```
 """
 
+# D71: aprovar exige os quatro presentes e verdadeiros; ausente reprova.
+REQUIRED_CRITERIA = (
+    "meets_objective",
+    "test_coverage_valid",
+    "no_unintended_changes",
+    "gate_and_tests_passed",
+)
+
 
 class VerifierAgent:
     def __init__(
@@ -63,15 +71,16 @@ class VerifierAgent:
         """Avalia se a alteração atende aos critérios formais de aprovação."""
         # Se os testes determinísticos ou o tester convencional falharam, reprova imediatamente
         if not gate_res.passed or not test_res.passed:
+            # Só o que falhou foi avaliado; o resto fica None, nunca "atendido" (D71).
+            criteria: dict[str, bool | None] = dict.fromkeys(REQUIRED_CRITERIA)
+            criteria["gate_and_tests_passed"] = False
+            failed = [] if gate_res.passed else ["gate_failure"]
+            if not test_res.passed:
+                failed.append("test_failure")
             return Verdict(
                 approved=False,
-                criteria={
-                    "meets_objective": True,
-                    "test_coverage_valid": False,
-                    "no_unintended_changes": True,
-                    "gate_and_tests_passed": False,
-                },
-                evidence_cited=["gate_failure", "test_failure"],
+                criteria=criteria,
+                evidence_cited=failed,
                 rationale=f"Reprovação automática por falha em testes: {gate_res.error_message or test_res.raw_output}",
             )
 
@@ -103,7 +112,7 @@ Avalie com rigor e retorne sua decisão em JSON.
         text = "".join(getattr(b, "text", "") for b in response.content)
 
         approved = False
-        criteria: dict[str, bool] = {}
+        criteria = {}
         evidence_cited: list[str] = []
         rationale = text
 
@@ -116,8 +125,7 @@ Avalie com rigor e retorne sua decisão em JSON.
             evidence_cited = [str(item) for item in data.get("evidence_cited") or []]
             rationale = str(data.get("rationale", rationale))
 
-        # Aprovação exige que todos os critérios declarados tenham passado.
-        if criteria and not all(criteria.values()):
+        if not all(criteria.get(key) is True for key in REQUIRED_CRITERIA):
             approved = False
 
         return Verdict(

@@ -210,9 +210,16 @@ def _add_alerts(review: DeliveryReview, evidence: list) -> None:
                 "tarefa original depois de publicar a correção."
             )
     if review.verdict:
-        failed = [k for k, v in (review.verdict.get("criteria") or {}).items() if v is not True]
+        criteria = (review.verdict.get("criteria") or {}).items()
+        # D71: None é "não avaliado" (reprovação automática), distinto de "não atendido".
+        failed = [k for k, v in criteria if v is not True and v is not None]
+        unevaluated = [k for k, v in criteria if v is None]
         if failed:
             review.alerts.append("Critérios do Verificador não atendidos: " + ", ".join(failed))
+        if unevaluated:
+            review.alerts.append(
+                "Critérios do Verificador não avaliados: " + ", ".join(unevaluated)
+            )
     tests = review.tests
     if (
         tests.coverage_pct is not None

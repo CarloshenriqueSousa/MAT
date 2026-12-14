@@ -7,7 +7,7 @@ from pathlib import Path
 
 from mat.agents.llm import LLMClient
 from mat.agents.loop import AgentLoop
-from mat.engine.budget import AttemptBudget
+from mat.engine.budget import AttemptBudget, ReservedBudget
 from mat.models.contracts import Implementation, Plan
 from mat.sandbox.docker_runner import DockerRunner
 from mat.sandbox.worktree import WorktreeManager
@@ -63,7 +63,7 @@ class ProgrammerAgent:
         *,
         task_description: str,
         feedback: str = "",
-        budget: AttemptBudget | None = None,
+        budget: AttemptBudget | ReservedBudget | None = None,
     ) -> Implementation:
         """Executa o loop autônomo de implementação e testes."""
         tools = [TEXT_EDITOR_TOOL_SCHEMA, BASH_TOOL_SCHEMA]
@@ -86,6 +86,11 @@ class ProgrammerAgent:
             f"# Tarefa a ser implementada:\n{task_description or plan.approach}\n",
             f"# Plano de Execução do Analista:\nAbordagem: {plan.approach}\nArquivos impactados: {plan.impacted_files}\n",
         ]
+        partial_work = changed_files(
+            await self.worktree_manager.get_diff(self.worktree_path, self.base_sha)
+        )
+        if partial_work:
+            user_prompt_parts.append(_partial_work_section(partial_work))
         if feedback:
             user_prompt_parts.append(
                 f"# ATENÇÃO - Feedback da tentativa anterior a ser corrigido:\n{feedback}\n"
@@ -97,7 +102,7 @@ class ProgrammerAgent:
         user_prompt = "\n".join(user_prompt_parts)
 
         # Roda o loop ReAct
-        await agent_loop.run(user_prompt=user_prompt, budget=budget)
+        result = await agent_loop.run(user_prompt=user_prompt, budget=budget)
 
         # Captura diff do worktree
         diff = await self.worktree_manager.get_diff(self.worktree_path, self.base_sha)
@@ -105,7 +110,20 @@ class ProgrammerAgent:
         return Implementation(
             modified_files=changed_files(diff),
             diff=diff,
+            exit_reason=result.exit_reason,
         )
+
+
+def _partial_work_section(files: list[str]) -> str:
+    # Só os caminhos, delimitados: os nomes vêm do repositório-alvo (D71).
+    listing = "\n".join(files)
+    return (
+        "# Trabalho parcial já presente no worktree\n"
+        "O worktree já contém alterações (de uma rodada anterior ou de uma execução "
+        f"interrompida):\n<arquivos>\n{listing}\n</arquivos>\n"
+        "Revise-as com view antes de editar; não recrie esses arquivos (create falha se "
+        "já existem); use str_replace.\n"
+    )
 
 
 def changed_files(diff: str) -> list[str]:
