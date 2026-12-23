@@ -10,8 +10,8 @@ requires-python = ">=3.12"
 dependencies = [
     "aiosqlite>=0.22",
     "pydantic>=2.14.4",
-    "pyyaml>=6.0.4",
-    "anthropic>=2.17.0",
+    "pyyaml>=6.0.5",
+    "anthropic>=2.23.0",
     "rich>=15",
 ]
 
